@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VWorld 2D-3D Hybrid Bridge with Search</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.css" />
+    <!-- VWorld 3D API: domain 동적화 + 동기(파서 차단) 로드 -->
+    <script>
+        document.write('<scr' + 'ipt type="text/javascript" src="https://map.vworld.kr/js/webglMapInit.js.do?version=3.0&apiKey=1CD56BFD-7224-3921-85A9-A61740EC1E91&domain=' + (window.location.hostname || 'localhost') + '"><\/scr' + 'ipt>');
+    </script>
+    <style>
+        :root {
+            --primary: #007AFF;
+            --bg: #f5f5f7;
+            --panel-bg: rgba(255, 255, 255, 0.95);
+        }
+
+        body,
+        html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Pretendard', sans-serif;
+            background: var(--bg);
+        }
+
+        /* Layout */
+        .container {
+            display: flex;
+            width: 100%;
+            height: 100%;
+        }
+
+        #view-2d {
+            flex: 1;
+            border-right: 2px solid #ddd;
+            position: relative;
+        }
+
+        #view-3d {
+            flex: 1;
+            position: relative;
+            background: #000;
+        }
+
+        /* General UI Elements */
+        .overlay-label {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            z-index: 1000;
+            background: rgba(0, 0, 0, 0.7);
+            color: white;
+            padding: 8px 15px;
+            border-radius: 20px;
+            font-size: 13px;
+            font-weight: 600;
+            backdrop-filter: blur(5px);
+        }
+
+        .sync-indicator {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 1000;
+            background: var(--primary);
+            color: white;
+            padding: 10px 20px;
+            border-radius: 30px;
+            font-size: 14px;
+            box-shadow: 0 4px 15px rgba(0, 122, 255, 0.4);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            pointer-events: none;
+        }
+
+        .sync-dot {
+            width: 8px;
+            height: 8px;
+            background: #00ff00;
+            border-radius: 50%;
+            animation: blink 1.5s infinite;
+        }
+
+        @keyframes blink {
+            0% {
+                opacity: 0.2;
+            }
+
+            50% {
+                opacity: 1;
+            }
+
+            100% {
+                opacity: 0.2;
+            }
+        }
+
+        /* Search Panel */
+        .search-container {
+            position: absolute;
+            top: 60px;
+            left: 15px;
+            z-index: 1001;
+            width: 300px;
+        }
+
+        .search-box {
+            display: flex;
+            background: var(--panel-bg);
+            padding: 8px;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+        }
+
+        .search-box input {
+            flex: 1;
+            border: none;
+            padding: 8px 12px;
+            font-size: 14px;
+            background: transparent;
+            outline: none;
+        }
+
+        .search-box button {
+            background: var(--primary);
+            color: white;
+            border: none;
+            padding: 8px 15px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+        }
+
+        #results-list {
+            margin-top: 8px;
+            background: var(--panel-bg);
+            border-radius: 12px;
+            max-height: 300px;
+            overflow-y: auto;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+            display: none;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+        }
+
+        .result-item {
+            padding: 12px;
+            cursor: pointer;
+            border-bottom: 1px solid #eee;
+            transition: background 0.2s;
+        }
+
+        .result-item:hover {
+            background: #f0f0f5;
+        }
+
+        .result-item .title {
+            font-size: 14px;
+            font-weight: 600;
+            color: #333;
+        }
+
+        .result-item .address {
+            font-size: 11px;
+            color: #888;
+            margin-top: 2px;
+        }
+
+        .btn-sync {
+            position: absolute;
+            top: 15px;
+            right: 15px;
+            z-index: 1000;
+            background: white;
+            border: none;
+            padding: 10px 15px;
+            border-radius: 10px;
+            cursor: pointer;
+            font-weight: 600;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="container">
+        <!-- 2D Leaflet View -->
+        <div id="view-2d">
+            <div class="overlay-label">2D - Search & Navigation</div>
+
+            <!-- Search Panel -->
+            <div class="search-container">
+                <div class="search-box">
+                    <input type="text" id="search-input" placeholder="장소 검색..."
+                        onkeypress="if(event.keyCode==13) searchLocation()">
+                    <button onclick="searchLocation()">검색</button>
+                </div>
+                <div id="results-list"></div>
+            </div>
+
+            <div id="map-2d" style="width: 100%; height: 100%;"></div>
+        </div>
+
+        <!-- 3D VWorld View -->
+        <div id="view-3d">
+            <div class="overlay-label">3D - Analysis & Simulation</div>
+            <div id="map-3d" style="width: 100%; height: 100%;"></div>
+            <button class="btn-sync" onclick="sync3DTo2D()">3D 강제 동기화</button>
+        </div>
+    </div>
+
+    <div class="sync-indicator">
+        <div class="sync-dot"></div>
+        <span>2D-3D 실시간 동기화 중</span>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.js"></script>
+    <script>
+        // VWorld 3D API: domain을 현재 호스트로 동적 설정
+        // 이 스크립트는 body 말미에서 동적으로 삽입되므로 init3D가 정의된 후 실행됩니다.
+    </script>
+
+    <script>
+        const API_KEY = '1CD56BFD-7224-3921-85A9-A61740EC1E91';
+        let map2d, map3d, marker2d;
+        let isSyncing = false;
+
+        // 1. Initialize 2D Map
+        function init2D() {
+            map2d = L.map('map-2d', { zoomControl: false }).setView([37.448948, 127.168139], 16);
+            L.tileLayer(`https://api.vworld.kr/req/wmts/1.0.0/${API_KEY}/Base/{z}/{y}/{x}.png`, {
+                maxZoom: 18,
+                attribution: '&copy; VWorld'
+            }).addTo(map2d);
+
+            L.control.zoom({ position: 'bottomleft' }).addTo(map2d);
+
+            // Sync Logic
+            map2d.on('move', function () {
+                if (!isSyncing) sync3DTo2D();
+            });
+
+            // Initial Marker
+            marker2d = L.marker([37.448948, 127.168139]).addTo(map2d).bindPopup('신구대학교').openPopup();
+        }
+
+        // 2. Initialize 3D Map
+        function init3D() {
+            const options = {
+                mapId: "map-3d",
+                initPosition: new vw.CameraPosition(
+                    new vw.CoordZ(127.168139, 37.448948, 400), // 초기 반경을 살짝 좁혀 속도 최적화
+                    new vw.Direction(0, -50, 0)
+                ),
+                logo: false,
+                navigation: true
+            };
+            map3d = new vw.Map();
+            map3d.setOption(options);
+            map3d.start();
+        }
+
+        // 3. Search Function (JSONP 방식 - CORS 오류 우회)
+        function searchLocation() {
+            const query = document.getElementById('search-input').value.trim();
+            if (!query) return;
+
+            // 기존 JSONP 스크립트 태그 제거
+            const old = document.getElementById('vworld-jsonp');
+            if (old) old.remove();
+
+            // 콜백 함수 이름
+            const callbackName = 'vworldSearchCallback';
+
+            // 전역 콜백 등록
+            window[callbackName] = function (data) {
+                displayResults(data.response);
+                // 사용 후 제거
+                delete window[callbackName];
+                const s = document.getElementById('vworld-jsonp');
+                if (s) s.remove();
+            };
+
+            // JSONP 요청: format=jsonp, callback 파라미터 추가
+            const url = `https://api.vworld.kr/req/search?service=search&request=search&version=2.0&crs=EPSG:4326&size=10&type=PLACE&format=json&errorformat=json&key=${API_KEY}&query=${encodeURIComponent(query)}&callback=${callbackName}`;
+
+            const script = document.createElement('script');
+            script.id = 'vworld-jsonp';
+            script.src = url;
+            script.onerror = () => {
+                alert('검색 API 오류: API 키 또는 도메인 설정을 확인하세요.');
+                delete window[callbackName];
+            };
+            document.head.appendChild(script);
+        }
+
+        function displayResults(response) {
+            const listDiv = document.getElementById('results-list');
+            listDiv.innerHTML = '';
+            listDiv.style.display = 'block';
+
+            if (response.status === 'NOT_FOUND' || !response.result) {
+                listDiv.innerHTML = '<div class="result-item">결과가 없습니다.</div>';
+                return;
+            }
+
+            response.result.items.forEach(item => {
+                const div = document.createElement('div');
+                div.className = 'result-item';
+                div.innerHTML = `
+                    <div class="title">${item.title}</div>
+                    <div class="address">${item.address.road || item.address.parcel}</div>
+                `;
+                div.onclick = () => moveTo(item.point.y, item.point.x, item.title);
+                listDiv.appendChild(div);
+            });
+        }
+
+        // 4. Move and Sync
+        function moveTo(lat, lng, title) {
+            const targetLat = parseFloat(lat);
+            const targetLng = parseFloat(lng);
+
+            // Move 2D
+            map2d.setView([targetLat, targetLng], 17);
+
+            if (marker2d) map2d.removeLayer(marker2d);
+            marker2d = L.marker([targetLat, targetLng]).addTo(map2d).bindPopup(title).openPopup();
+
+            // Hide results
+            document.getElementById('results-list').style.display = 'none';
+
+            // 3D will sync automatically via map2d 'move' event
+        }
+
+        // 5. Sync Logic
+        function sync3DTo2D() {
+            if (!map2d || !map3d) return;
+
+            isSyncing = true;
+            const center = map2d.getCenter();
+            const zoom = map2d.getZoom();
+            const height = Math.pow(2, 18 - zoom) * 300;
+
+            const movePos = new vw.CameraPosition(
+                new vw.CoordZ(center.lng, center.lat, height),
+                new vw.Direction(0, -45, 0)
+            );
+
+            map3d.moveTo(movePos);
+            setTimeout(() => { isSyncing = false; }, 100);
+        }
+
+        window.onload = function () {
+            init2D();
+            if (typeof vw !== 'undefined') {
+                init3D();
+            } else {
+                console.warn('VWorld 3D API 로드 실패');
+            }
+        };
+    </script>
+</body>
+
+</html>

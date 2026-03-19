@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VWorld Map with Search</title>
+
+    <!-- Leaflet CSS (jsDelivr - 빠른 CDN) -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.css" />
+
+    <style>
+        :root {
+            --primary: #007AFF;
+            --bg: rgba(255, 255, 255, 0.95);
+            --shadow: 0 10px 30px rgba(0, 0, 0, 0.15);
+        }
+
+        body,
+        html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            font-family: 'Pretendard', sans-serif;
+            overflow: hidden;
+        }
+
+        #map {
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        /* Search Dashboard */
+        .search-panel {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            z-index: 1000;
+            width: 340px;
+            background: var(--bg);
+            backdrop-filter: blur(15px);
+            border-radius: 20px;
+            padding: 20px;
+            box-shadow: var(--shadow);
+            border: 1px solid rgba(255, 255, 255, 0.5);
+        }
+
+        .search-panel h1 {
+            margin: 0 0 15px 0;
+            font-size: 20px;
+            font-weight: 700;
+            color: #1d1d1f;
+        }
+
+        .search-box {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 15px;
+        }
+
+        .search-box input {
+            flex: 1;
+            padding: 12px 16px;
+            border-radius: 12px;
+            border: 1px solid #e5e5e7;
+            font-size: 14px;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+
+        .search-box input:focus {
+            border-color: var(--primary);
+        }
+
+        .search-box button {
+            padding: 0 20px;
+            background: var(--primary);
+            color: white;
+            border: none;
+            border-radius: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: opacity 0.2s;
+        }
+
+        .search-box button:hover {
+            opacity: 0.9;
+        }
+
+        /* Search Results List */
+        #results-list {
+            max-height: 400px;
+            overflow-y: auto;
+            margin-top: 10px;
+            display: none;
+        }
+
+        .result-item {
+            padding: 12px;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: background 0.2s;
+            border-bottom: 1px solid #f2f2f7;
+        }
+
+        .result-item:hover {
+            background: #f5f5f7;
+        }
+
+        .result-item .title {
+            font-size: 14px;
+            font-weight: 600;
+            color: #1d1d1f;
+            margin-bottom: 4px;
+        }
+
+        .result-item .address {
+            font-size: 12px;
+            color: #86868b;
+        }
+
+        .no-result {
+            padding: 20px;
+            text-align: center;
+            font-size: 13px;
+            color: #86868b;
+        }
+
+        /* Layer Selector Buttons */
+        .layer-selector {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+            margin-top: 15px;
+        }
+
+        .layer-btn {
+            background: #fff;
+            border: 1px solid #e5e5e7;
+            padding: 8px 4px;
+            border-radius: 8px;
+            font-size: 11px;
+            font-weight: 500;
+            cursor: pointer;
+            color: #48484a;
+        }
+
+        .layer-btn.active {
+            background: var(--primary);
+            color: white;
+            border-color: var(--primary);
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="search-panel">
+        <h1>VWorld Explorer</h1>
+
+        <div class="search-box">
+            <input type="text" id="search-input" placeholder="장소 또는 주소 검색"
+                onkeypress="if(event.keyCode==13) searchLocation()">
+            <button onclick="searchLocation()">검색</button>
+        </div>
+
+        <div id="results-list"></div>
+
+        <div class="layer-selector">
+            <button class="layer-btn active" onclick="setLayer('Base', this)">기본 지도</button>
+            <button class="layer-btn" onclick="setLayer('Satellite', this)">위성 영상</button>
+            <button class="layer-btn" onclick="setLayer('Hybrid', this)">하이브리드</button>
+            <button class="layer-btn" onclick="setLayer('Midnight', this)">야간 모드</button>
+        </div>
+    </div>
+
+    <div id="map"></div>
+
+    <!-- Leaflet JS -->
+    <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.js"></script>
+
+    <script>
+        const API_KEY = '1CD56BFD-7224-3921-85A9-A61740EC1E91';
+        let map, currentLayer, marker;
+
+        // 1. Initialize Map
+        function initMap() {
+            map = L.map('map', { zoomControl: false }).setView([37.448948, 127.168139], 16); // 신구대학교
+            L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+            const baseLayer = L.tileLayer(`https://api.vworld.kr/req/wmts/1.0.0/${API_KEY}/Base/{z}/{y}/{x}.png`, {
+                maxZoom: 18,
+                attribution: '&copy; VWorld'
+            });
+
+            currentLayer = baseLayer;
+            currentLayer.addTo(map);
+
+            // 초기 마커
+            marker = L.marker([37.448948, 127.168139]).addTo(map).bindPopup('신구대학교').openPopup();
+        }
+
+        // 2. Search Function
+        async function searchLocation() {
+            const query = document.getElementById('search-input').value;
+            if (!query) return;
+
+            const url = `https://api.vworld.kr/req/search?service=search&request=search&version=2.0&crs=EPSG:4326&size=10&type=PLACE&format=json&errorformat=json&key=${API_KEY}&query=${encodeURIComponent(query)}`;
+
+            try {
+                // JSONP 대신 일반 Fetch 사용 (VWorld API는 CORS 대응이 되어있거나 JSONP가 필요할 수 있음)
+                // 브라우저에서 직접 호출 시 CORS 정책에 따라 에러가 날 수 있으나, VWorld는 보통 허용합니다.
+                const response = await fetch(url);
+                const data = await response.json();
+
+                displayResults(data.response);
+            } catch (error) {
+                console.error('Search failed:', error);
+                alert('검색 중 오류가 발생했습니다.');
+            }
+        }
+
+        // 3. Display Results
+        function displayResults(response) {
+            const listDiv = document.getElementById('results-list');
+            listDiv.innerHTML = '';
+            listDiv.style.display = 'block';
+
+            if (response.status === 'NOT_FOUND' || !response.result) {
+                listDiv.innerHTML = '<div class="no-result">검색 결과가 없습니다.</div>';
+                return;
+            }
+
+            const items = response.result.items;
+            items.forEach(item => {
+                const div = document.createElement('div');
+                div.className = 'result-item';
+                div.innerHTML = `
+                    <div class="title">${item.title}</div>
+                    <div class="address">${item.address.road || item.address.parcel}</div>
+                `;
+                div.onclick = () => moveToLocation(item.point.y, item.point.x, item.title, item.address.road);
+                listDiv.appendChild(div);
+            });
+        }
+
+        // 4. Move to Selected Location
+        function moveToLocation(lat, lng, title, address) {
+            const targetLat = parseFloat(lat);
+            const targetLng = parseFloat(lng);
+
+            map.setView([targetLat, targetLng], 17);
+
+            if (marker) map.removeLayer(marker);
+            marker = L.marker([targetLat, targetLng]).addTo(map)
+                .bindPopup(`<b>${title}</b><br>${address || ''}`)
+                .openPopup();
+
+            // 검색 목록 숨기기
+            document.getElementById('results-list').style.display = 'none';
+        }
+
+        // 5. Layer Control
+        function setLayer(type, btn) {
+            map.removeLayer(currentLayer);
+
+            if (type === 'Hybrid') {
+                currentLayer = L.layerGroup([
+                    L.tileLayer(`https://api.vworld.kr/req/wmts/1.0.0/${API_KEY}/Satellite/{z}/{y}/{x}.jpeg`),
+                    L.tileLayer(`https://api.vworld.kr/req/wmts/1.0.0/${API_KEY}/Hybrid/{z}/{y}/{x}.png`)
+                ]);
+            } else {
+                const ext = (type === 'Satellite') ? 'jpeg' : 'png';
+                currentLayer = L.tileLayer(`https://api.vworld.kr/req/wmts/1.0.0/${API_KEY}/${type}/{z}/{y}/{x}.${ext}`);
+            }
+
+            currentLayer.addTo(map);
+
+            document.querySelectorAll('.layer-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+        }
+
+        window.onload = initMap;
+    </script>
+</body>
+
+</html>

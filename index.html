@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VWorld Leaflet Dashboard</title>
+
+    <!-- Leaflet CSS (jsDelivr - 빠른 CDN) -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.css" />
+
+    <style>
+        :root {
+            --primary-color: #007AFF;
+            --glass-bg: rgba(255, 255, 255, 0.85);
+            --shadow: 0 8px 32px rgba(0, 0, 0, 0.12);
+        }
+
+        body,
+        html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+            overflow: hidden;
+        }
+
+        #map {
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        /* Premium Dashboard UI */
+        .dashboard {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            z-index: 1000;
+            width: 300px;
+            background: var(--glass-bg);
+            backdrop-filter: blur(12px);
+            border-radius: 20px;
+            padding: 24px;
+            box-shadow: var(--shadow);
+            border: 1px solid rgba(255, 255, 255, 0.4);
+        }
+
+        .dashboard h1 {
+            margin: 0 0 8px 0;
+            font-size: 20px;
+            color: #1d1d1f;
+            font-weight: 700;
+        }
+
+        .dashboard p {
+            font-size: 13px;
+            color: #86868b;
+            margin-bottom: 20px;
+            line-height: 1.4;
+        }
+
+        .control-section {
+            margin-bottom: 24px;
+        }
+
+        .control-label {
+            display: block;
+            font-size: 11px;
+            font-weight: 600;
+            color: #1d1d1f;
+            text-transform: uppercase;
+            margin-bottom: 10px;
+            letter-spacing: 0.5px;
+        }
+
+        .map-selector {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+
+        .map-btn {
+            background: #fff;
+            border: 1px solid #e5e5e7;
+            padding: 10px 5px;
+            border-radius: 10px;
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: 500;
+            transition: all 0.2s ease;
+            color: #48484a;
+        }
+
+        .map-btn:hover {
+            background: #f5f5f7;
+        }
+
+        .map-btn.active {
+            background: var(--primary-color);
+            color: #fff;
+            border-color: var(--primary-color);
+            box-shadow: 0 4px 12px rgba(0, 122, 255, 0.3);
+        }
+
+        /* Search Box */
+        .search-row {
+            display: flex;
+            gap: 6px;
+            margin-bottom: 8px;
+        }
+
+        .search-row input {
+            flex: 1;
+            padding: 9px 12px;
+            border-radius: 10px;
+            border: 1px solid #e5e5e7;
+            font-size: 13px;
+            outline: none;
+            transition: border-color 0.2s;
+            font-family: inherit;
+        }
+
+        .search-row input:focus {
+            border-color: var(--primary-color);
+            box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.1);
+        }
+
+        .search-row button {
+            padding: 9px 14px;
+            background: var(--primary-color);
+            color: #fff;
+            border: none;
+            border-radius: 10px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: opacity 0.2s;
+            white-space: nowrap;
+        }
+
+        .search-row button:hover {
+            opacity: 0.85;
+        }
+
+        #search-results {
+            display: none;
+            max-height: 220px;
+            overflow-y: auto;
+            border-radius: 10px;
+            border: 1px solid #e5e5e7;
+            margin-bottom: 8px;
+            background: #fff;
+        }
+
+        .result-item {
+            padding: 10px 12px;
+            border-bottom: 1px solid #f2f2f7;
+            cursor: pointer;
+            transition: background 0.15s;
+        }
+
+        .result-item:last-child {
+            border-bottom: none;
+        }
+
+        .result-item:hover {
+            background: #f0f6ff;
+        }
+
+        .result-item .r-title {
+            font-size: 13px;
+            font-weight: 600;
+            color: #1d1d1f;
+        }
+
+        .result-item .r-addr {
+            font-size: 11px;
+            color: #86868b;
+            margin-top: 2px;
+        }
+
+        .no-result {
+            padding: 16px;
+            text-align: center;
+            font-size: 13px;
+            color: #86868b;
+        }
+
+        /* Nav Buttons */
+        .nav-btn {
+            display: block;
+            width: 100%;
+            background: #fff;
+            border: 1px solid #e5e5e7;
+            padding: 11px 12px;
+            border-radius: 10px;
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: 500;
+            transition: all 0.2s ease;
+            color: #48484a;
+            text-align: left;
+            margin-bottom: 8px;
+            box-sizing: border-box;
+        }
+
+        .nav-btn:last-child {
+            margin-bottom: 0;
+        }
+
+        .nav-btn:hover {
+            background: #f0f6ff;
+            border-color: var(--primary-color);
+            color: var(--primary-color);
+        }
+
+        .nav-btn .nav-icon {
+            margin-right: 8px;
+        }
+
+        .status-badge {
+            display: inline-flex;
+            align-items: center;
+            padding: 4px 10px;
+            background: #e8f5e9;
+            color: #2e7d32;
+            border-radius: 20px;
+            font-size: 11px;
+            font-weight: 600;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="dashboard">
+        <h1>VWorld Map</h1>
+
+        <!-- 장소 검색 -->
+        <div class="control-section">
+            <span class="control-label">🔍 장소 검색</span>
+            <div class="search-row">
+                <input type="text" id="search-input" placeholder="장소 또는 주소 입력"
+                    onkeydown="if(event.key==='Enter') searchLocation()">
+                <button onclick="searchLocation()">검색</button>
+            </div>
+            <div id="search-results"></div>
+        </div>
+
+        <div class="control-section">
+            <span class="control-label">지도 레이어</span>
+            <div class="map-selector">
+                <button class="map-btn active" id="btn-base" data-layer="Base">🗺 기본 지도</button>
+                <button class="map-btn" id="btn-satellite" data-layer="Satellite">🛰 위성 영상</button>
+                <button class="map-btn" id="btn-hybrid" data-layer="Hybrid">🔀 하이브리드</button>
+                <button class="map-btn" id="btn-3d" data-layer="3D">🧊 3D 지도</button>
+                <button class="map-btn" id="btn-hybrid-bridge" data-layer="HybridBridge" style="grid-column: span 2;">🔗
+                    2D/3D 혼합지도</button>
+            </div>
+        </div>
+
+
+        <div class="control-section">
+            <span class="control-label">연결 상태</span>
+            <div id="connection-status" class="status-badge">API 로드 중...</div>
+        </div>
+    </div>
+
+    <!-- 지도가 표시될 영역 -->
+    <div id="map"></div>
+
+    <!-- Leaflet JS -->
+    <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.js"></script>
+
+    <script>
+        /**
+         * [설정] 본인의 API 인스턴스 정보
+         */
+        const CONFIG = {
+            API_KEY: '1CD56BFD-7224-3921-85A9-A61740EC1E91',
+            // 현재 접속 중인 호스트네임을 자동으로 감지하여 domain 파라미터에 적용합니다.
+            DOMAIN: window.location.hostname || 'localhost'
+        };
+
+        // 1. 지도 초기화 (서울 시청 중심)
+        const map = L.map('map', {
+            zoomControl: false
+        }).setView([37.448948, 127.168139], 16);
+
+        L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+        // 2. VWorld 타일 레이어 생성 함수
+        function getVWorldLayer(type) {
+            const ext = (type === 'Satellite') ? 'jpeg' : 'png';
+            // WMTS API URL
+            return L.tileLayer(`https://api.vworld.kr/req/wmts/1.0.0/${CONFIG.API_KEY}/${type}/{z}/{y}/{x}.${ext}`, {
+                maxZoom: 18,
+                attribution: '&copy; <a href="http://www.vworld.kr/">VWorld</a>'
+            });
+        }
+
+        const layers = {
+            Base: getVWorldLayer('Base'),
+            Satellite: getVWorldLayer('Satellite'),
+            Hybrid: L.layerGroup([getVWorldLayer('Satellite'), getVWorldLayer('Hybrid')])
+        };
+
+        // 초기 기본 레이어 추가
+        let currentLayer = layers.Base;
+        currentLayer.addTo(map);
+
+        // 3. UI 인터랙션 (레이어 전환)
+        document.querySelectorAll('.map-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                const layerType = e.target.getAttribute('data-layer');
+
+                // 3D 지도 버튼: 별도 페이지로 이동
+                if (layerType === '3D') {
+                    location.href = 'vworld/vworld_3d_analysis.html';
+                    return;
+                }
+
+                // 2D/3D 혼합지도 버튼: 별도 페이지로 이동
+                if (layerType === 'HybridBridge') {
+                    location.href = 'vworld/vworld_hybrid_bridge.html';
+                    return;
+                }
+
+                // 버튼 활성화 상태 변경
+                document.querySelectorAll('.map-btn').forEach(b => b.classList.remove('active'));
+                e.target.classList.add('active');
+
+                // 기존 레이어 제거 후 새 레이어 추가
+                map.removeLayer(currentLayer);
+                currentLayer = layers[layerType];
+                currentLayer.addTo(map);
+            });
+        });
+
+        // 상태 업데이트
+        document.getElementById('connection-status').innerText = `API 연결됨 (${CONFIG.DOMAIN})`;
+
+        // 신구대학교 마커
+        let searchMarker = L.marker([37.448948, 127.168139]).addTo(map)
+            .bindPopup('<b>신구대학교</b><br>신구대학교 위치')
+            .openPopup();
+
+        // ── 검색 기능 (JSONP 방식 - CORS 우회) ──────────────────
+        function searchLocation() {
+            const query = document.getElementById('search-input').value.trim();
+            if (!query) return;
+
+            // 이전 JSONP 스크립트 태그 제거
+            const old = document.getElementById('vworld-search-jsonp');
+            if (old) old.remove();
+
+            const callbackName = 'vworldIndexSearchCb';
+
+            // 전역 콜백 등록
+            window[callbackName] = function (data) {
+                renderResults(data.response);
+                delete window[callbackName];
+                const s = document.getElementById('vworld-search-jsonp');
+                if (s) s.remove();
+            };
+
+            const url = `https://api.vworld.kr/req/search?service=search&request=search` +
+                `&version=2.0&crs=EPSG:4326&size=10&type=PLACE&format=json&errorformat=json` +
+                `&key=${CONFIG.API_KEY}&query=${encodeURIComponent(query)}&callback=${callbackName}`;
+
+            const script = document.createElement('script');
+            script.id = 'vworld-search-jsonp';
+            script.src = url;
+            script.onerror = () => {
+                renderResults(null);
+                delete window[callbackName];
+            };
+            document.head.appendChild(script);
+        }
+
+        function renderResults(response) {
+            const box = document.getElementById('search-results');
+            box.innerHTML = '';
+            box.style.display = 'block';
+
+            if (!response || response.status === 'NOT_FOUND' || !response.result) {
+                box.innerHTML = '<div class="no-result">검색 결과가 없습니다.</div>';
+                return;
+            }
+
+            response.result.items.forEach(item => {
+                const addr = item.address?.road || item.address?.parcel || '';
+                const div = document.createElement('div');
+                div.className = 'result-item';
+                div.innerHTML = `
+                    <div class="r-title">${item.title}</div>
+                    <div class="r-addr">${addr}</div>`;
+                div.onclick = () => moveToResult(item.point.y, item.point.x, item.title, addr);
+                box.appendChild(div);
+            });
+        }
+
+        function moveToResult(lat, lng, title, addr) {
+            const latlng = [parseFloat(lat), parseFloat(lng)];
+            map.setView(latlng, 17, { animate: true });
+
+            if (searchMarker) map.removeLayer(searchMarker);
+            searchMarker = L.marker(latlng).addTo(map)
+                .bindPopup(`<b>${title}</b>${addr ? '<br>' + addr : ''}`)
+                .openPopup();
+
+            document.getElementById('search-results').style.display = 'none';
+        }
+
+        // 검색창 외부 클릭 시 결과 숨기기
+        document.addEventListener('click', (e) => {
+            const panel = document.querySelector('.dashboard');
+            if (!panel.contains(e.target)) {
+                document.getElementById('search-results').style.display = 'none';
+            }
+        });
+
+    </script>
+</body>
+
+</html>

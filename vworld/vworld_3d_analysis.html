@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VWorld 3D Analysis 2.0 - Elevation Measurement</title>
+
+    <!-- VWorld 3D API: domain 동적화 + 동기(파서 차단) 로드 -->
+    <script>
+        document.write('<scr' + 'ipt type="text/javascript" src="https://map.vworld.kr/js/webglMapInit.js.do?version=3.0&apiKey=1CD56BFD-7224-3921-85A9-A61740EC1E91&domain=' + (window.location.hostname || 'localhost') + '"><\/scr' + 'ipt>');
+    </script>
+
+    <style>
+        body,
+        html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Malgun Gothic', sans-serif;
+        }
+
+        #vmap {
+            width: 100%;
+            height: 100%;
+        }
+
+        .dashboard {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            z-index: 1000;
+            width: 300px;
+            background: rgba(255, 255, 255, 0.9);
+            backdrop-filter: blur(10px);
+            padding: 20px;
+            border-radius: 15px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+        }
+
+        h1 {
+            font-size: 18px;
+            margin: 0 0 10px 0;
+            color: #333;
+        }
+
+        .btn-group {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        button {
+            padding: 12px;
+            border: none;
+            border-radius: 8px;
+            background: #007AFF;
+            color: white;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        button:hover {
+            background: #0056b3;
+        }
+
+        button.secondary {
+            background: #5856d6;
+        }
+
+        button.clear {
+            background: #ff3b30;
+        }
+
+        .info {
+            margin-top: 15px;
+            padding: 10px;
+            background: #f0f0f5;
+            border-radius: 8px;
+            font-size: 13px;
+            color: #555;
+        }
+
+        /* 로딩 스피너 디자인 */
+        #loader {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(255, 255, 255, 0.95);
+            z-index: 9999;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            transition: opacity 0.5s ease-out;
+        }
+
+        .spinner {
+            width: 50px;
+            height: 50px;
+            border: 5px solid #f3f3f3;
+            border-top: 5px solid #007AFF;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 20px;
+        }
+
+        @keyframes spin {
+            0% {
+                transform: rotate(0deg);
+            }
+
+            100% {
+                transform: rotate(360deg);
+            }
+        }
+
+        .loader-text {
+            font-size: 18px;
+            font-weight: 600;
+            color: #333;
+            margin-bottom: 8px;
+        }
+
+        .loader-sub {
+            font-size: 13px;
+            color: #666;
+        }
+    </style>
+</head>
+
+<body>
+    <!-- 로딩 스피너 화면 -->
+    <div id="loader">
+        <div class="spinner"></div>
+        <div class="loader-text">3D 지도를 불러오는 중입니다...</div>
+        <div class="loader-sub">초기 3D 지형 데이터를 가져오는 데 시간이 소요될 수 있습니다.</div>
+    </div>
+
+    <div class="dashboard">
+        <h1>3D 분석 2.0 테스트</h1>
+        <p style="font-size: 13px; color: #666;">지형의 높낮이와 경사도를 분석합니다.</p>
+
+        <div class="btn-group">
+            <button onclick="measureElevation()">📍 고도(해발) 측정</button>
+            <button class="secondary" onclick="measureDistance()">📏 3D 거리 측정</button>
+            <button class="secondary" onclick="measureArea()">🔲 면적 측정</button>
+            <button class="clear" onclick="clearAnalysis()">🗑 결과 초기화</button>
+        </div>
+
+        <div id="result-info" class="info">
+            버튼을 클릭한 후 지도 위의 지점을 선택하세요.
+        </div>
+    </div>
+
+    <div id="vmap"></div>
+
+    <script>
+        var map = null;
+        var activeTool = null;
+
+        function checkMapError() {
+            var loader = document.getElementById('loader');
+            if (loader) {
+                loader.innerHTML = `
+                    <div style="text-align:center;">
+                        <span style="font-size:40px;">⚠️</span>
+                        <div class="loader-text" style="color:#d93025; margin-top:20px;">지도 데이터를 불러오지 못했습니다!</div>
+                        <div class="loader-sub" style="margin-top:10px; line-height:1.6;">
+                            최근에 새로고침을 너무 많이 하셨다면 <b>WebGL 메모리 초과</b> 또는<br>
+                            <b>브이월드 서버 트래픽 제한</b>에 걸렸을 수 있습니다.<br><br>
+                            <span style="color:#1a73e8; font-weight:bold;">해결 방법:</span><br>
+                            1. 브라우저 탭을 모두 꺼서 닫고 새로 창을 열어보세요.<br>
+                            2. <b>강력 새로고침 (Ctrl + Shift + R)</b>을 눌러보세요.
+                        </div>
+                    </div>
+                `;
+                loader.style.opacity = '1';
+                loader.style.display = 'flex';
+            }
+        }
+
+        function initMap() {
+            try {
+                var options = {
+                    mapId: "vmap",
+                    initPosition: new vw.CameraPosition(
+                        new vw.CoordZ(127.168139, 37.448948, 400), // 초기 반경을 살짝 더 줄여 완벽한 빠름을 추구합니다.
+                        new vw.Direction(0, -50, 0)
+                    ),
+                    logo: true,
+                    navigation: true,
+                    baseLayer: true
+                };
+                map = new vw.Map();
+                map.setOption(options);
+                map.start();
+
+                console.log("VWorld 3D Map Loaded (High-Performance Satellite Only).");
+
+                // 지형이 그려질 시간을 넉넉히 주기 위해 로딩창 유지
+                setTimeout(function () {
+                    var loader = document.getElementById('loader');
+                    if (loader) {
+                        loader.style.opacity = '0';
+                        setTimeout(function () { loader.style.display = 'none'; }, 500);
+                    }
+                }, 3000);
+            } catch (e) {
+                console.error("Map Init Error: ", e);
+                checkMapError();
+            }
+        }
+
+        function stopCurrent() {
+            if (activeTool === 'height') vw.MeasureHeight.stop();
+            if (activeTool === 'line') vw.MeasureLine.stop();
+            if (activeTool === 'area') vw.MeasureArea.stop();
+            activeTool = null;
+        }
+
+        function measureElevation() {
+            if (!map) return;
+            stopCurrent();
+            vw.MeasureHeight.start();
+            activeTool = 'height';
+            document.getElementById('result-info').innerText =
+                "📍 지도 위 한 지점을 클릭하면 고도(해발)가 표시됩니다.\n우클릭하면 측정이 종료됩니다.";
+        }
+
+        function measureDistance() {
+            if (!map) return;
+            stopCurrent();
+            vw.MeasureLine.start();
+            activeTool = 'line';
+            document.getElementById('result-info').innerText =
+                "📏 지도 위 여러 지점을 클릭하여 3D 거리를 측정하세요.\n우클릭하면 측정이 완료됩니다.";
+        }
+
+        function measureArea() {
+            if (!map) return;
+            stopCurrent();
+            vw.MeasureArea.start();
+            activeTool = 'area';
+            document.getElementById('result-info').innerText =
+                "🔲 지도 위 꼭짓점을 클릭해 영역을 그리세요.\n우클릭하면 면적이 계산됩니다.";
+        }
+
+        function clearAnalysis() {
+            if (!map) return;
+            stopCurrent();
+            map.clear();
+            document.getElementById('result-info').innerText = "✅ 결과가 초기화되었습니다.";
+        }
+
+        // document.write로 동기 로드된 VWorld는 window.onload 시점에 반드시 준비됨
+        window.onload = function () {
+            if (typeof vw !== 'undefined') {
+                initMap();
+            } else {
+                checkMapError();
+                document.getElementById('result-info').innerText =
+                    '⚠️ VWorld 3D API 연결 실패.';
+            }
+        };
+    </script>
+</body>
+
+</html>
