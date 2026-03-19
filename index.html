@@ -263,6 +263,15 @@
 
 
         <div class="control-section">
+            <span class="control-label">✨ [2단계] 프롭테크 데이터 연동</span>
+            <button class="nav-btn" onclick="loadRealEstateData()"
+                style="border-color: #ff9500; color: #d07d04; font-weight: bold;">
+                <span class="nav-icon">🏢</span>주변 부동산 실거래가 알아보기
+            </button>
+        </div>
+
+
+        <div class="control-section">
             <span class="control-label">연결 상태</span>
             <div id="connection-status" class="status-badge">API 로드 중...</div>
         </div>
@@ -422,6 +431,92 @@
             }
         });
 
+        // ── [교차 적용] 직방 데이터 연동 로직 ──────────────────
+        let estateLayer = null;
+
+        function coordsToGeohash(lat, lng) {
+            const b32 = '0123456789bcdefghjkmnpqrstuvwxyz';
+            let lat_range = [-90.0, 90.0], lng_range = [-180.0, 180.0];
+            let geohash = "", bits = [16, 8, 4, 2, 1], bit = 0, ch = 0, even = true;
+            while (geohash.length < 5) {
+                if (even) {
+                    let mid = (lng_range[0] + lng_range[1]) / 2;
+                    if (lng > mid) { ch |= bits[bit]; lng_range = [mid, lng_range[1]]; }
+                    else lng_range = [lng_range[0], mid];
+                } else {
+                    let mid = (lat_range[0] + lat_range[1]) / 2;
+                    if (lat > mid) { ch |= bits[bit]; lat_range = [mid, lat_range[1]]; }
+                    else lat_range = [lat_range[0], mid];
+                }
+                even = !even;
+                if (bit < 4) bit++;
+                else { geohash += b32[ch]; bit = 0; ch = 0; }
+            }
+            return geohash;
+        }
+
+        async function loadRealEstateData() {
+            const btn = event.currentTarget || document.querySelector('.nav-btn');
+            const originalText = btn.innerHTML;
+            const statusBadge = document.getElementById('connection-status');
+            
+            try {
+                btn.innerHTML = '<span class="nav-icon">⏳</span> 데이터 분석 중...';
+                btn.style.opacity = '0.7';
+                statusBadge.innerText = "데이터 요청 중...";
+
+                const center = map.getCenter();
+                const geohash = coordsToGeohash(center.lat, center.lng);
+                
+                if (estateLayer) map.removeLayer(estateLayer);
+                estateLayer = L.layerGroup().addTo(map);
+
+                let responseData = null;
+                
+                try {
+                    statusBadge.innerText = "로컬 서버(5000) 연결 시도...";
+                    const res = await fetch(`http://localhost:5000/api/zigbang?lat=${center.lat}&lng=${center.lng}`);
+                    if (!res.ok) throw new Error("Local server failed");
+                    const jsonRes = await res.json();
+                    responseData = { filtered: jsonRes.data };
+                } catch (localError) {
+                    console.warn("로컬 서버 미가동. 외부 프록시 시도...");
+                    statusBadge.innerText = "프록시 서버 연결 중...";
+                    const targetUrl = `https://apis.zigbang.com/apt/locals/prices/on-danjis?geohash=${geohash}&minPynArea=10평이하&maxPynArea=60평대이상`;
+                    try {
+                        const res = await fetch(`https://corsproxy.io/?${encodeURIComponent(targetUrl)}`);
+                        if (!res.ok) throw new Error("Primary proxy failed");
+                        responseData = await res.json();
+                    } catch (e) {
+                        const res = await fetch(`https://api.allorigins.win/get?url=${encodeURIComponent(targetUrl)}`);
+                        const temp = await res.json();
+                        responseData = JSON.parse(temp.contents);
+                    }
+                }
+
+                if (!responseData || !responseData.filtered) throw new Error("데이터 부족");
+
+                responseData.filtered.forEach(apt => {
+                    const price = apt.price?.sales?.avg || apt.매매평균가 || 0;
+                    const markerColor = price >= 50000 ? '#ff3b30' : '#007AFF';
+                    const priceText = price > 0 ? (price / 10000).toFixed(1) + "억원" : "정보 없음";
+
+                    L.circleMarker([apt.lat, apt.lng], {
+                        radius: 8, fillColor: markerColor, color: "#fff", weight: 2, opacity: 1, fillOpacity: 0.8
+                    }).addTo(estateLayer)
+                      .bindPopup(`<b>${apt.name}</b><br>평균가: ${priceText}`);
+                });
+
+                statusBadge.innerText = `분석 완료 (${responseData.filtered.length}건)`;
+            } catch (error) {
+                console.error(error);
+                alert("연결 지연 발생. 지도 위치를 옮겨서 다시 시도해 보세요.");
+                statusBadge.innerText = "연결 오류";
+            } finally {
+                btn.innerHTML = originalText;
+                btn.style.opacity = '1';
+            }
+        }
     </script>
 </body>
 
